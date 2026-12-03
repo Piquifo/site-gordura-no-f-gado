@@ -1,351 +1,195 @@
-// ==========================================================================
-// MANUAL DO FÍGADO MAGRO — SCRIPT OFICIAL (3MOONS DESIGN SYSTEM)
-// ==========================================================================
+/* Manual do Fígado Magro: entradas ao rolar, títulos palavra por palavra, carrossel infinito,
+   paralaxe, barra de progresso, total que conta e barra fixa no celular. */
+(() => {
+  const d = document;
+  d.documentElement.classList.add("js");
 
-// 1) Cole aqui o link direto do seu checkout (Kiwify, Hotmart, Eduzz, Braip, etc.).
-// Os botões da oferta e sticky bar passarão a apontar diretamente para ele:
-const CHECKOUT_URL = '';
-
-document.addEventListener('DOMContentLoaded', () => {
-  // 1. Atualizar links de checkout
-  initCheckoutLinks();
-
-  // 2. FAQ Accordion
-  initFaqAccordion();
-
-  // 3. Carrossel de WhatsApp
-  initWhatsappCarousel();
-
-  // 4. Lightbox para ampliar conversa
-  initLightbox();
-
-  // 5. Barra Fixa Flutuante (Sticky Bar)
-  initStickyBar();
-
-  // 6. Rolagem Suave
-  initSmoothScroll();
-
-  // 7. Destaque de Navegação Ativa (3Moons Style)
-  initActiveNav();
-});
-
-/* --------------------------------------------------------------------------
-   CHECKOUT LINKS
-   -------------------------------------------------------------------------- */
-function initCheckoutLinks() {
-  if (!CHECKOUT_URL) return;
-  document.querySelectorAll('a[href="#checkout"]').forEach((a) => {
-    a.href = CHECKOUT_URL;
-    a.target = '_blank';
-    a.rel = 'noopener';
-  });
-}
-
-/* --------------------------------------------------------------------------
-   FAQ ACCORDION
-   -------------------------------------------------------------------------- */
-function initFaqAccordion() {
-  const items = document.querySelectorAll('.faq-item');
-  items.forEach((item) => {
-    const btn = item.querySelector('.faq-q');
-    const ans = item.querySelector('.faq-a');
-    if (!btn || !ans) return;
-
-    btn.addEventListener('click', () => {
-      const isExpanded = btn.getAttribute('aria-expanded') === 'true';
-
-      // Fecha outros itens
-      items.forEach((other) => {
-        const otherBtn = other.querySelector('.faq-q');
-        const otherAns = other.querySelector('.faq-a');
-        if (otherBtn && otherAns) {
-          otherBtn.setAttribute('aria-expanded', 'false');
-          otherAns.hidden = true;
-        }
+  // títulos: cada palavra sobe de dentro de uma máscara
+  let i = 0;
+  const quebrar = no => [...no.childNodes].forEach(n => {
+    if (n.nodeType === 3) {
+      const f = d.createDocumentFragment();
+      n.textContent.split(/(\s+)/).forEach(p => {
+        if (!p) return;
+        if (/^\s+$/.test(p)) return f.appendChild(d.createTextNode(" "));
+        const a = d.createElement("span"), b = d.createElement("span");
+        a.className = "pal";
+        b.textContent = p;
+        b.style.setProperty("--i", i++);
+        a.appendChild(b);
+        f.appendChild(a);
       });
+      n.replaceWith(f);
+    } else if (n.nodeType === 1) {
+      quebrar(n);
+    }
+  });
 
-      // Alterna estado atual
-      if (!isExpanded) {
-        btn.setAttribute('aria-expanded', 'true');
-        ans.hidden = false;
+  d.querySelectorAll(".titulo").forEach(t => {
+    i = 0;
+    t.setAttribute("aria-label", t.textContent.replace(/\s+/g, " ").trim());
+    quebrar(t);
+  });
+
+  // entradas ao rolar, escalonadas dentro de cada grupo
+  const io = new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting) return;
+    const pai = e.target.parentElement;
+    // dentro de carrossel, os vizinhos fora da tela aparecem juntos (senão entram invisíveis)
+    (pai.matches(".rolavel, .faixa-trilho") ? [...pai.children] : [e.target]).forEach(x => {
+      x.classList.add("vis");
+      io.unobserve(x);
+    });
+  }), { rootMargin: "0px 0px -10% 0px", threshold: .1 });
+
+  d.querySelectorAll(".rev, .rev-img, .titulo, .olho").forEach(el => {
+    const grupo = [...el.parentElement.children].filter(x => x.matches(".rev, .rev-img"));
+    if (el.matches(".rev, .rev-img")) {
+      el.style.setProperty("--d", Math.min(grupo.indexOf(el), 6) * 0.09 + "s");
+    }
+    io.observe(el);
+  });
+
+  // carrosséis infinitos: andam sozinhos, param ao tocar, segurar ou passar o mouse, e dá pra arrastar
+  const celular = matchMedia("(max-width: 980px)");
+  const carrossel = (el, trilho, vel, soCelular) => {
+    if (!el || !trilho) return;
+    [...trilho.children].forEach(f => {
+      const c = f.cloneNode(true);
+      c.classList.add("clone", "vis");
+      c.setAttribute("aria-hidden", "true");
+      c.querySelectorAll("img").forEach(img => { img.alt = ""; });
+      trilho.appendChild(c);
+    });
+    const metade = () => {
+      const c = trilho.querySelector(".clone");
+      return c ? c.offsetLeft - trilho.firstElementChild.offsetLeft : 0;
+    };
+    let pos = 0, parado = false, volta = 0, ult = performance.now(), arr = null;
+    const parar = () => { parado = true; clearTimeout(volta); };
+    const seguir = ms => {
+      clearTimeout(volta);
+      volta = setTimeout(() => { parado = false; pos = el.scrollLeft; }, ms);
+    };
+    el.addEventListener("pointerenter", e => { if (e.pointerType === "mouse") parar(); });
+    el.addEventListener("pointerleave", e => { if (e.pointerType === "mouse" && !arr) seguir(300); });
+    el.addEventListener("pointerdown", e => {
+      parar();
+      if (e.pointerType === "mouse") {
+        arr = { x: e.clientX, s: el.scrollLeft };
+        el.classList.add("arrastando");
+        el.setPointerCapture(e.pointerId);
       }
     });
-  });
-}
-
-/* --------------------------------------------------------------------------
-   SLIDER INTERATIVO ANTES & DEPOIS (MOUSE & TOUCH)
-   -------------------------------------------------------------------------- */
-function initBeforeAfterSlider() {
-  const container = document.querySelector('.slider-container');
-  const handle = document.querySelector('.slider-handle');
-  const afterImg = document.querySelector('.slider-img.after');
-
-  if (!container || !handle || !afterImg) return;
-
-  let isDragging = false;
-
-  const setPosition = (clientX) => {
-    const rect = container.getBoundingClientRect();
-    let offsetX = clientX - rect.left;
-
-    // Limites de segurança entre 5% e 95%
-    if (offsetX < rect.width * 0.05) offsetX = rect.width * 0.05;
-    if (offsetX > rect.width * 0.95) offsetX = rect.width * 0.95;
-
-    const percentage = (offsetX / rect.width) * 100;
-    handle.style.left = `${percentage}%`;
-    afterImg.style.clipPath = `polygon(${percentage}% 0, 100% 0, 100% 100%, ${percentage}% 100%)`;
-  };
-
-  // Mouse
-  handle.addEventListener('mousedown', (e) => {
-    e.preventDefault();
-    isDragging = true;
-  });
-
-  window.addEventListener('mouseup', () => {
-    isDragging = false;
-  });
-
-  container.addEventListener('mousemove', (e) => {
-    if (!isDragging) return;
-    setPosition(e.clientX);
-  });
-
-  container.addEventListener('click', (e) => {
-    setPosition(e.clientX);
-  });
-
-  // Touch
-  const onTouchStart = (e) => {
-    isDragging = true;
-    if (e.touches && e.touches[0]) {
-      setPosition(e.touches[0].clientX);
-    }
-  };
-
-  const onTouchMove = (e) => {
-    if (!isDragging || !e.touches || !e.touches[0]) return;
-    if (e.cancelable) e.preventDefault();
-    setPosition(e.touches[0].clientX);
-  };
-
-  const onTouchEnd = () => {
-    isDragging = false;
-  };
-
-  handle.addEventListener('touchstart', onTouchStart, { passive: true });
-  container.addEventListener('touchstart', onTouchStart, { passive: true });
-  window.addEventListener('touchmove', onTouchMove, { passive: false });
-  window.addEventListener('touchend', onTouchEnd, { passive: true });
-  window.addEventListener('touchcancel', onTouchEnd, { passive: true });
-}
-
-/* --------------------------------------------------------------------------
-   CARROSSEL DE WHATSAPP
-   -------------------------------------------------------------------------- */
-function initWhatsappCarousel() {
-  const track = document.querySelector('.carousel-track');
-  const prevBtn = document.querySelector('.c-btn.prev-btn');
-  const nextBtn = document.querySelector('.c-btn.next-btn');
-  const dots = document.querySelectorAll('.c-dot');
-  const slides = document.querySelectorAll('.carousel-slide');
-
-  if (!track || !slides.length) return;
-
-  let currentIndex = 0;
-  const totalSlides = slides.length;
-
-  const updateCarousel = (index) => {
-    currentIndex = (index + totalSlides) % totalSlides;
-    track.style.transform = `translateX(-${currentIndex * 100}%)`;
-
-    dots.forEach((dot, i) => {
-      dot.classList.toggle('active', i === currentIndex);
+    el.addEventListener("pointermove", e => {
+      if (arr) el.scrollLeft = arr.s - (e.clientX - arr.x);
     });
-  };
+    const solta = e => {
+      if (arr) { arr = null; el.classList.remove("arrastando"); }
+      if (e.pointerType !== "mouse") seguir(1500);
+    };
+    el.addEventListener("pointerup", solta);
+    el.addEventListener("pointercancel", solta);
+    el.addEventListener("touchstart", parar, { passive: true });
+    el.addEventListener("touchend", () => seguir(1500), { passive: true });
+    el.addEventListener("dragstart", e => e.preventDefault());
 
-  if (prevBtn) {
-    prevBtn.addEventListener('click', () => updateCarousel(currentIndex - 1));
-  }
-
-  if (nextBtn) {
-    nextBtn.addEventListener('click', () => updateCarousel(currentIndex + 1));
-  }
-
-  dots.forEach((dot, index) => {
-    dot.addEventListener('click', () => updateCarousel(index));
-  });
-
-  // Suporte a swipe por toque no mobile
-  let touchStartX = 0;
-  let touchEndX = 0;
-
-  track.addEventListener('touchstart', (e) => {
-    if (e.touches && e.touches[0]) {
-      touchStartX = e.touches[0].clientX;
-    }
-  }, { passive: true });
-
-  track.addEventListener('touchend', (e) => {
-    if (e.changedTouches && e.changedTouches[0]) {
-      touchEndX = e.changedTouches[0].clientX;
-      const diff = touchStartX - touchEndX;
-      if (Math.abs(diff) > 40) {
-        if (diff > 0) {
-          updateCarousel(currentIndex + 1);
+    const passo = t => {
+      const dt = Math.min(50, t - ult);
+      ult = t;
+      const m = !soCelular || celular.matches ? metade() : 0;
+      if (m > 0) {
+        if (!parado) {
+          pos += vel * dt / 1000;
+          el.scrollLeft = pos;
         } else {
-          updateCarousel(currentIndex - 1);
+          pos = el.scrollLeft;
+        }
+        if (el.scrollLeft >= m) {
+          el.scrollLeft -= m;
+          pos = el.scrollLeft;
+        } else if (el.scrollLeft <= 0 && parado) {
+          el.scrollLeft += m;
+          pos = el.scrollLeft;
         }
       }
-    }
+      requestAnimationFrame(passo);
+    };
+    requestAnimationFrame(passo);
+  };
+
+  carrossel(d.querySelector(".faixa"), d.querySelector(".faixa-trilho"), 45, false);
+  d.querySelectorAll(".rolavel").forEach(r => carrossel(r, r, 32, true));
+
+  // barra de progresso e paralaxe leve
+  const barraP = d.getElementById("progresso"), par = [...d.querySelectorAll("[data-paralaxe]")];
+  let pedido = false;
+  const quadro = () => {
+    pedido = false;
+    const h = d.documentElement, y = h.scrollTop, max = h.scrollHeight - innerHeight;
+    if (barraP) barraP.style.transform = `scaleX(${max > 0 ? y / max : 0})`;
+    par.forEach(el => {
+      const r = el.parentElement.getBoundingClientRect();
+      const c = r.top + r.height / 2 - innerHeight / 2;
+      el.style.transform = `translateY(${(-c * +el.dataset.paralaxe).toFixed(1)}px)`;
+    });
+  };
+  addEventListener("scroll", () => {
+    if (!pedido) { pedido = true; requestAnimationFrame(quadro); }
   }, { passive: true });
-}
+  quadro();
 
-/* --------------------------------------------------------------------------
-   LIGHTBOX MODAL
-   -------------------------------------------------------------------------- */
-function initLightbox() {
-  const lightbox = document.getElementById('lightbox');
-  const lightboxImg = document.getElementById('lightbox-img');
-  const closeBtn = document.getElementById('lightbox-close');
-  const triggers = document.querySelectorAll('.lightbox-trigger');
-
-  if (!lightbox || !lightboxImg) return;
-
-  const openLightbox = (src, alt) => {
-    lightboxImg.src = src;
-    lightboxImg.alt = alt || 'Conversa de WhatsApp ampliada';
-    lightbox.hidden = false;
-    setTimeout(() => {
-      lightbox.classList.add('active');
-    }, 10);
-    document.body.style.overflow = 'hidden';
-  };
-
-  const closeLightbox = () => {
-    lightbox.classList.remove('active');
-    setTimeout(() => {
-      lightbox.hidden = true;
-      lightboxImg.src = '';
-      document.body.style.overflow = '';
-    }, 300);
-  };
-
-  triggers.forEach((img) => {
-    img.addEventListener('click', () => openLightbox(img.src, img.alt));
-  });
-
-  if (closeBtn) {
-    closeBtn.addEventListener('click', closeLightbox);
+  // total da oferta conta até R$ 447,70
+  const tot = d.querySelector("[data-conta]");
+  if (tot) {
+    const fim = +tot.dataset.conta, fmt = v => "R$ " + v.toFixed(2).replace(".", ",");
+    new IntersectionObserver((es, o) => {
+      if (!es[0].isIntersecting) return;
+      o.disconnect();
+      const t0 = performance.now();
+      const passo = t => {
+        const p = Math.min(1, (t - t0) / 1500), e = 1 - Math.pow(1 - p, 3);
+        tot.textContent = fmt(fim * e);
+        if (p < 1) requestAnimationFrame(passo);
+      };
+      requestAnimationFrame(passo);
+    }, { threshold: .6 }).observe(tot);
   }
 
-  lightbox.addEventListener('click', (e) => {
-    if (e.target === lightbox) closeLightbox();
-  });
+  // barra fixa no celular: aparece depois do hero, some na oferta
+  const barra = d.getElementById("barra-cta"), hero = d.querySelector(".hero"), oferta = d.getElementById("oferta");
+  if (barra && hero && oferta) {
+    let passou = false, naOferta = false;
+    const mostra = () => {
+      const on = passou && !naOferta;
+      barra.classList.toggle("on", on);
+      barra.setAttribute("aria-hidden", !on);
+      barra.querySelector("a").tabIndex = on ? 0 : -1;
+    };
+    new IntersectionObserver(es => { passou = !es[0].isIntersecting; mostra(); }).observe(hero);
+    new IntersectionObserver(es => { naOferta = es[0].isIntersecting; mostra(); }, { threshold: .2 }).observe(oferta);
+  }
 
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !lightbox.hidden) closeLightbox();
-  });
-}
+  // só uma pergunta aberta por vez
+  d.querySelectorAll(".faq details").forEach(det => det.addEventListener("toggle", () => {
+    if (det.open) d.querySelectorAll(".faq details[open]").forEach(o => o !== det && (o.open = false));
+  }));
 
-/* --------------------------------------------------------------------------
-   STICKY BAR FLUTUANTE
-   -------------------------------------------------------------------------- */
-function initStickyBar() {
-  const stickyBar = document.querySelector('.sticky-bar');
-  const offerSection = document.getElementById('oferta');
-  if (!stickyBar) return;
+  const ano = d.getElementById("ano");
+  if (ano) ano.textContent = new Date().getFullYear();
 
-  const onScroll = () => {
-    const scrollY = window.scrollY || window.pageYOffset;
-
-    if (scrollY > 450) {
-      if (offerSection) {
-        const rect = offerSection.getBoundingClientRect();
-        // Oculta quando o usuário está visualizando a própria seção de oferta
-        if (rect.top <= window.innerHeight * 0.75 && rect.bottom >= window.innerHeight * 0.25) {
-          stickyBar.classList.remove('visible');
-          return;
-        }
-      }
-      stickyBar.classList.add('visible');
-    } else {
-      stickyBar.classList.remove('visible');
+  // repassa UTMs/parâmetros da URL para o checkout e dispara InitiateCheckout no Meta Pixel
+  const params = new URLSearchParams(location.search);
+  d.querySelectorAll('a[href*="pay.kirvano.com"]').forEach(link => {
+    if ([...params].length) {
+      const url = new URL(link.href);
+      params.forEach((v, k) => { if (!url.searchParams.has(k)) url.searchParams.set(k, v); });
+      link.href = url.toString();
     }
-  };
-
-  window.addEventListener('scroll', onScroll, { passive: true });
-  onScroll();
-}
-
-/* --------------------------------------------------------------------------
-   ROLAGEM SUAVE
-   -------------------------------------------------------------------------- */
-function initSmoothScroll() {
-  document.querySelectorAll('a[href^="#"]').forEach((anchor) => {
-    anchor.addEventListener('click', function (e) {
-      const targetId = this.getAttribute('href');
-      if (targetId === '#checkout') {
-        if (!CHECKOUT_URL) {
-          e.preventDefault();
-          document.getElementById('oferta')?.scrollIntoView({
-            behavior: 'smooth',
-            block: 'start'
-          });
-        }
-        return;
-      }
-      if (targetId === '#' || targetId === '') return;
-
-      const targetElement = document.querySelector(targetId);
-      if (targetElement) {
-        e.preventDefault();
-        targetElement.scrollIntoView({
-          behavior: 'smooth',
-          block: 'start'
-        });
+    link.addEventListener("click", () => {
+      if (typeof fbq === "function") {
+        fbq("track", "InitiateCheckout", { value: 47.90, currency: "BRL" });
       }
     });
   });
-}
-
-/* --------------------------------------------------------------------------
-   DESTAQUE DE NAVEGAÇÃO ATIVA NO HEADER (3MOONS STYLE)
-   -------------------------------------------------------------------------- */
-function initActiveNav() {
-  const navLinks = document.querySelectorAll('.nav a[href^="#"]');
-  const sections = [];
-
-  navLinks.forEach((link) => {
-    const id = link.getAttribute('href').substring(1);
-    const el = document.getElementById(id);
-    if (el) {
-      sections.push({ id, link, el });
-    }
-  });
-
-  if (!sections.length) return;
-
-  const onScrollNav = () => {
-    const scrollPosition = window.scrollY + 120;
-
-    let activeLink = null;
-    sections.forEach(({ link, el }) => {
-      const top = el.offsetTop;
-      const height = el.offsetHeight;
-
-      if (scrollPosition >= top && scrollPosition < top + height) {
-        activeLink = link;
-      }
-    });
-
-    navLinks.forEach((link) => {
-      link.classList.toggle('on', link === activeLink);
-    });
-  };
-
-  window.addEventListener('scroll', onScrollNav, { passive: true });
-  onScrollNav();
-}
+})();
